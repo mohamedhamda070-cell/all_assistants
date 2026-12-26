@@ -1,0 +1,61 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build APK
+        run: |
+          set -e
+          export ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          BT=$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
+          PL=$(ls $ANDROID_HOME/platforms | sort -V | tail -1)
+          echo "build-tools $BT / platform $PL"
+          AAPT2=$ANDROID_HOME/build-tools/$BT/aapt2
+          ZIPALIGN=$ANDROID_HOME/build-tools/$BT/zipalign
+          APKSIGNER=$ANDROID_HOME/build-tools/$BT/apksigner
+          D8=$ANDROID_HOME/build-tools/$BT/d8
+          JAR=$ANDROID_HOME/platforms/$PL/android.jar
+          rm -rf build src app
+          mkdir -p build/gen build/classes build/dex
+          mkdir -p app/res/values app/res/drawable app/res/mipmap app/res/mipmap-anydpi-v26 app/java/com/altloo/assistants app/assets
+          mv AndroidManifest.xml app/AndroidManifest.xml
+          mv MainActivity.java app/java/com/altloo/assistants/MainActivity.java
+          mv strings.xml colors.xml app/res/values/
+          mv ic_launcher_fg.xml app/res/drawable/
+          mv ic_launcher_plain.xml app/res/mipmap/ic_launcher.xml
+          mv ic_launcher_adaptive.xml app/res/mipmap-anydpi-v26/ic_launcher.xml
+          cp index.html styles.css app.js config.js app/assets/
+          $AAPT2 compile --dir app/res -o build/res.zip
+          $AAPT2 link -o build/base.apk -I $JAR --manifest app/AndroidManifest.xml -R build/res.zip --java build/gen --min-sdk-version 26 --target-sdk-version 34 --version-code ${{ github.run_number }} --version-name 1.0.${{ github.run_number }}
+          javac -nowarn -source 8 -target 8 -bootclasspath $JAR -d build/classes $(find build/gen -name '*.java') $(find app/java -name '*.java')
+          $D8 --release --lib $JAR --min-api 26 --output build/dex $(find build/classes -name '*.class')
+          (cd build/dex && zip -q ../base.apk classes.dex)
+          (cd app && zip -q -r -X ../build/base.apk assets)
+          $ZIPALIGN -p -f 4 build/base.apk build/aligned.apk
+          base64 -d keystore.b64 > release.keystore
+          $APKSIGNER sign --ks release.keystore --ks-pass pass:kulpass2026 --key-pass pass:kulpass2026 --out build/kul-almosaedin.apk build/aligned.apk
+          $APKSIGNER verify --print-certs build/kul-almosaedin.apk | head -6
+          ls -l build/kul-almosaedin.apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view latest > /dev/null 2>&1 || gh release create latest --title "latest" --notes "احدث نسخة"
+          gh release upload latest build/kul-almosaedin.apk --clobber
