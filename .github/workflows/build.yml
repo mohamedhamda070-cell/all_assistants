@@ -24,14 +24,14 @@ jobs:
           set -e
           export ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}
           BT=$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
-          PL=$(ls $ANDROID_HOME/platforms | sort -V | tail -1)
+          PL=$(ls $ANDROID_HOME/platforms | grep -E '^android-[0-9]+$' | sort -V | tail -1)
           echo "build-tools $BT / platform $PL"
           AAPT2=$ANDROID_HOME/build-tools/$BT/aapt2
           ZIPALIGN=$ANDROID_HOME/build-tools/$BT/zipalign
           APKSIGNER=$ANDROID_HOME/build-tools/$BT/apksigner
           D8=$ANDROID_HOME/build-tools/$BT/d8
           JAR=$ANDROID_HOME/platforms/$PL/android.jar
-          rm -rf build src app
+          rm -rf build app
           mkdir -p build/gen build/classes build/dex
           mkdir -p app/res/values app/res/drawable app/res/mipmap app/res/mipmap-anydpi-v26 app/java/com/altloo/assistants app/assets
           mv AndroidManifest.xml app/AndroidManifest.xml
@@ -42,7 +42,7 @@ jobs:
           mv ic_launcher_adaptive.xml app/res/mipmap-anydpi-v26/ic_launcher.xml
           cp index.html styles.css app.js config.js app/assets/
           $AAPT2 compile --dir app/res -o build/res.zip
-          $AAPT2 link -o build/base.apk -I $JAR --manifest app/AndroidManifest.xml -R build/res.zip --java build/gen --min-sdk-version 26 --target-sdk-version 34 --version-code ${{ github.run_number }} --version-name 1.0.${{ github.run_number }}
+          $AAPT2 link -o build/base.apk -I $JAR --manifest app/AndroidManifest.xml --java build/gen --min-sdk-version 26 --target-sdk-version 34 --version-code ${{ github.run_number }} --version-name 1.0.${{ github.run_number }} build/res.zip
           javac -nowarn -source 8 -target 8 -bootclasspath $JAR -d build/classes $(find build/gen -name '*.java') $(find app/java -name '*.java')
           $D8 --release --lib $JAR --min-api 26 --output build/dex $(find build/classes -name '*.class')
           (cd build/dex && zip -q ../base.apk classes.dex)
